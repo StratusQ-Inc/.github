@@ -1,0 +1,50 @@
+# Tests for the shared workflows in this repo: the deny.toml checker's unit tests, actionlint
+# for every workflow, and rust-supply-chain.yaml run against a small fixture crate.
+
+name: Self test
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  unit-tests:
+    name: unit-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: deny.toml checker
+        run: python3 -m unittest discover -s supply-chain -v
+
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: actionlint
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
+          ./actionlint -color
+
+  # The fixture crate has no dependencies and the baseline deny.toml, so every check passes. The
+  # checker script comes from this commit, not main.
+  supply-chain:
+    name: supply-chain
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/rust-supply-chain.yaml
+    with:
+      working-directory: tests/fixture-crate
+      supply-chain-ref: ${{ github.event.pull_request.head.sha || github.sha }}

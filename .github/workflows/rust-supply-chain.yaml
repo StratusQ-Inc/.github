@@ -1,0 +1,166 @@
+# Shared supply-chain checks for StratusQ Rust repos (AB#890).
+#
+# Call it from a job in the repo's CI on pull requests and pushes to main:
+#
+#   supply-chain:
+#     permissions:
+#       contents: read
+#       id-token: write        # Azure OIDC login for the private Cargo registry
+#     uses: StratusQ-Inc/.github/.github/workflows/rust-supply-chain.yaml@main
+#     with:
+#       cargo-registry: ${{ vars.PM_AGENTS_CARGO_REGISTRY }}
+#       azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
+#       azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+#       azure-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+#
+# The repo needs a deny.toml at the root of working-directory; copy supply-chain/deny.toml from
+# this repo. Jobs:
+#   cargo-deny         licences, bans, advisories and sources against the repo's deny.toml. Runs
+#                      supply-chain/check_deny_config.py first: it fails when deny.toml is missing
+#                      or an advisory exception has no reason.
+#   cargo-audit        RustSec advisories for Cargo.lock, accepting the same reasoned exceptions.
+#   dependency-review  pull requests only: new dependencies with a high or critical advisory, or a
+#                      licence outside the allow list, fail. It needs the dependency graph API,
+#                      which private repos only have with GitHub Code Security; set
+#                      dependency-review: false where it is not enabled.
+#
+# Crates from the PM agents' private registry are resolved with an Azure OIDC token (the same
+# login as the repos' CI); without cargo-registry only crates.io is available.
+
+name: Rust supply chain
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Directory with Cargo.toml, Cargo.lock and deny.toml.
+        type: string
+        default: .
+      cargo-registry:
+        description: Sparse index URL of the PM agents' private Cargo registry; empty for none.
+        type: string
+        default: ''
+      azure-client-id:
+        type: string
+        default: ''
+      azure-tenant-id:
+        type: string
+        default: ''
+      azure-subscription-id:
+        type: string
+        default: ''
+      dependency-review:
+        description: Run dependency review on pull requests.
+        type: boolean
+        default: true
+      supply-chain-ref:
+        description: Ref of StratusQ-Inc/.github to take the configuration check from.
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  ALLOWED_LICENSES: MIT, Apache-2.0, BSD-3-Clause, ISC, Unicode-3.0
+
+jobs:
+  cargo-deny:
+    name: cargo-deny
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    outputs:
+      audit-ignores: ${{ steps.config.outputs.ignores }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check out the shared supply-chain scripts
+        uses: actions/checkout@v7
+        with:
+          repository: StratusQ-Inc/.github
+          ref: ${{ inputs.supply-chain-ref }}
+          path: .stratusq-supply-chain
+          persist-credentials: false
+
+      - name: Check deny.toml
+        id: config
+        run: |
+          ignores=$(python3 "$GITHUB_WORKSPACE/.stratusq-supply-chain/supply-chain/check_deny_config.py" deny.toml)
+          echo "ignores=$ignores" >> "$GITHUB_OUTPUT"
+
+      - name: Azure login (OIDC) for the private registry
+        if: inputs.cargo-registry != ''
+        uses: azure/login@v3
+        with:
+          client-id: ${{ inputs.azure-client-id }}
+          tenant-id: ${{ inputs.azure-tenant-id }}
+          subscription-id: ${{ inputs.azure-subscription-id }}
+
+      - name: Private registry credentials
+        if: inputs.cargo-registry != ''
+        env:
+          REGISTRY: ${{ inputs.cargo-registry }}
+        run: |
+          token=$(az account get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798 --query accessToken -o tsv)
+          echo "::add-mask::$token"
+          {
+            echo "CARGO_REGISTRIES_PMAGENTS_INDEX=$REGISTRY"
+            echo "CARGO_REGISTRIES_PMAGENTS_CREDENTIAL_PROVIDER=cargo:token"
+            echo "CARGO_REGISTRIES_PMAGENTS_TOKEN=Bearer $token"
+          } >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+
+      - name: cargo deny check
+        run: cargo deny --locked check licenses bans advisories sources
+
+  cargo-audit:
+    name: cargo-audit
+    needs: cargo-deny
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      # The exceptions come from deny.toml, already checked for reasons by the cargo-deny job.
+      - name: cargo audit
+        env:
+          IGNORES: ${{ needs.cargo-deny.outputs.audit-ignores }}
+        run: |
+          args=()
+          for id in $IGNORES; do args+=(--ignore "$id"); done
+          cargo audit --file Cargo.lock "${args[@]}"
+
+  dependency-review:
+    name: dependency-review
+    if: github.event_name == 'pull_request' && inputs.dependency-review
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
+          allow-licenses: ${{ env.ALLOWED_LICENSES }}
+          # The same per-crate licence exceptions as the baseline deny.toml.
+          allow-dependencies-licenses: pkg:cargo/ar_archive_writer, pkg:cargo/foldhash
+          comment-summary-in-pr: on-failure
