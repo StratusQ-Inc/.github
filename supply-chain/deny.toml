@@ -1,0 +1,65 @@
+# Baseline cargo-deny configuration for StratusQ Rust repos.
+#
+# Copy this file to the root of a repo that calls the shared supply-chain workflow
+# (StratusQ-Inc/.github/.github/workflows/rust-supply-chain.yaml). The workflow fails when the
+# repo has no deny.toml, and when an advisory exception has no reason.
+#
+# Change it only with a reason: every exception names why it is accepted and the ADO work item
+# that tracks removing it, for example
+#   { id = "RUSTSEC-2024-0001", reason = "No fix released; not reachable from our code. AB#1234" }
+
+[graph]
+all-features = true
+
+[advisories]
+# Every entry must be a table with a non-empty reason. A bare "RUSTSEC-..." string is rejected
+# by the workflow's configuration check.
+ignore = []
+# Unmaintained crates fail the check when a workspace crate depends on them directly; yanked
+# versions always fail.
+unmaintained = "workspace"
+yanked = "deny"
+
+[licenses]
+# Licences allowed for third-party crates. The same list is used by dependency review.
+allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "ISC", "Unicode-3.0"]
+confidence-threshold = 0.8
+# Per-crate exceptions to the allow list, each with the reason it is acceptable.
+exceptions = [
+    # Apache-2.0 plus the permissive LLVM exception; pulled in by psm (stacker) as a build dependency.
+    { crate = "ar_archive_writer", allow = ["Apache-2.0 WITH LLVM-exception"] },
+    # zlib licence (OSI approved, permissive); hashbrown's default hasher.
+    { crate = "foldhash", allow = ["Zlib"] },
+]
+
+[licenses.private]
+# StratusQ's own crates are proprietary: unpublished workspace members, and crates from the PM
+# agents' private registry (the shared Azure Artifacts feed), are not licence-checked.
+# cargo-deny matches this source without the "sparse+" prefix. A library crate that is published
+# to that registry must say so with publish = ["pmagents"] in its Cargo.toml, or cargo-deny checks
+# its own licence.
+ignore = true
+ignore-sources = [
+    "https://pkgs.dev.azure.com/stratusq/46183ff5-9fe0-47b2-8401-779055e35de4/_packaging/pm-agents/Cargo/index/",
+]
+
+[bans]
+multiple-versions = "warn"
+# A "*" version requirement is never allowed for registry crates; path dependencies inside the
+# workspace are fine.
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+# Crates come only from crates.io and the PM agents' private registry (the shared Azure
+# Artifacts feed). Git dependencies are not allowed.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = [
+    "https://github.com/rust-lang/crates.io-index",
+    "sparse+https://pkgs.dev.azure.com/stratusq/46183ff5-9fe0-47b2-8401-779055e35de4/_packaging/pm-agents/Cargo/index/",
+]
+allow-git = []

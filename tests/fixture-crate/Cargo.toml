@@ -1,0 +1,8 @@
+# Fixture for the self-test of rust-supply-chain.yaml: no dependencies, the baseline deny.toml.
+[package]
+name = "supply-chain-fixture"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
