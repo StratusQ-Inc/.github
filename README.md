@@ -1,24 +1,47 @@
-# .github
+# StratusQ-Inc/.github
 
-Shared GitHub configuration for StratusQ-Inc.
+This repository holds GitHub configuration that is shared across the StratusQ-Inc organization. Most of our product repositories are private. This one is public so that every StratusQ repository can call the shared workflows without extra access settings, and so that anyone can see how we check our dependencies.
 
-## Rust supply chain
+Nothing here is secret. The workflows contain no credentials; a repository that calls them supplies its own through GitHub's OIDC login.
 
-[`.github/workflows/rust-supply-chain.yaml`](.github/workflows/rust-supply-chain.yaml) is a reusable workflow for every StratusQ Rust repo. It runs:
+## What's here
 
-| Job | What fails it |
+| Path | What it is |
 |---|---|
-| `cargo-deny` | A missing `deny.toml`, an advisory exception without a reason, a licence outside the allow list, a banned or wildcard dependency, a yanked or vulnerable crate, an unmaintained direct dependency, or a crate from a source other than crates.io and the PM agents' private registry |
-| `cargo-audit` | A RustSec vulnerability in `Cargo.lock` not accepted in `deny.toml` |
-| `dependency-review` | On pull requests: a new dependency with a high or critical advisory, or with a licence outside the allow list |
+| [`.github/workflows/rust-supply-chain.yaml`](.github/workflows/rust-supply-chain.yaml) | A reusable workflow that checks a Rust repository's dependencies |
+| [`supply-chain/deny.toml`](supply-chain/deny.toml) | The baseline [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) policy our Rust repositories start from |
+| [`supply-chain/check_deny_config.py`](supply-chain/check_deny_config.py) | A check that runs before cargo-deny: the policy file must exist, and every accepted advisory must state why |
+| [`.github/workflows/self-test.yaml`](.github/workflows/self-test.yaml) | Tests for all of the above, run on every pull request |
+| [`tests/fixture-crate`](tests/fixture-crate) | A tiny crate the self-test runs the workflow against |
 
-Allowed licences: MIT, Apache-2.0, BSD-3-Clause, ISC and Unicode-3.0, plus the per-crate exceptions in the baseline.
+## The Rust supply-chain workflow
 
-### Adopting it in a repo
+Every StratusQ Rust repository calls this workflow on its pull requests and on pushes to `main`. It fails the build when:
 
-1. Copy [`supply-chain/deny.toml`](supply-chain/deny.toml) to the repo root.
-2. A library crate published to the private registry declares `publish = ["pmagents"]` in its `Cargo.toml`, so its own proprietary licence is not checked.
-3. Add a job to the repo's CI that runs on pull requests and pushes to main:
+| Job | Fails when |
+|---|---|
+| `cargo-deny` | the repository has no `deny.toml`, or an accepted advisory has no reason; a dependency's licence is outside the allow list; a dependency is banned, uses a wildcard version or is yanked; a known vulnerability affects a dependency; a direct dependency is unmaintained; or a crate comes from anywhere other than crates.io and our private registry |
+| `cargo-audit` | a [RustSec](https://rustsec.org/) advisory affects `Cargo.lock` and is not accepted in `deny.toml` |
+| `dependency-review` | on pull requests only: a newly added dependency has a high or critical advisory, or a licence outside the allow list |
+
+**Allowed licences:** MIT, Apache-2.0, BSD-3-Clause, ISC and Unicode-3.0. Any other licence is accepted only for a named crate, with a comment explaining why. The baseline has two such exceptions: `foldhash` (Zlib) and `ar_archive_writer` (Apache-2.0 WITH LLVM-exception).
+
+**Accepting an advisory:** when no fixed version exists, a repository can accept the advisory, but only with a reason and a reference to the work item that tracks removing it:
+
+```toml
+[advisories]
+ignore = [
+    { id = "RUSTSEC-2024-0001", reason = "No fixed version yet; the affected function is not used. AB#1234" },
+]
+```
+
+A bare `"RUSTSEC-..."` entry fails the check. `cargo-audit` accepts the same exceptions, so the policy lives in one place.
+
+### Calling it from a StratusQ repository
+
+1. Copy [`supply-chain/deny.toml`](supply-chain/deny.toml) to the repository root.
+2. If the repository publishes a library crate to our private registry, add `publish = ["pmagents"]` to that crate's `Cargo.toml`. Our own crates are proprietary, and this tells cargo-deny not to check their licence.
+3. Add a job to the repository's CI:
 
    ```yaml
    supply-chain:
@@ -32,21 +55,24 @@ Allowed licences: MIT, Apache-2.0, BSD-3-Clause, ISC and Unicode-3.0, plus the p
        azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
        azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
        azure-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+       dependency-review: false
    ```
 
-4. Fix what the first run finds, or accept it in `deny.toml` with a reason and an ADO reference:
+`dependency-review` uses GitHub's dependency graph. On a private repository that needs GitHub Code Security, so our private repositories turn it off; cargo-deny still enforces the same licence and advisory rules. Public repositories, this one included, leave it on.
 
-   ```toml
-   [advisories]
-   ignore = [
-       { id = "RUSTSEC-2024-0001", reason = "No fixed version; not reachable from our code. AB#1234" },
-   ]
-   ```
+### Using it outside StratusQ
 
-   A bare `"RUSTSEC-..."` string fails the check. `cargo-audit` accepts the same reasoned exceptions.
+The workflow and the checker are MIT-licensed (see [LICENSE](LICENSE)), so you are welcome to copy them. Bear in mind they are built for our repositories:
+- The baseline `deny.toml` allows our private Cargo registry as a source. Replace it with your own registry, or remove it.
+- Leave the `cargo-registry` and Azure inputs empty if you only use crates.io.
 
-Dependency review uses GitHub's dependency graph API. On a private repo it needs GitHub Code Security; where that is not enabled, pass `dependency-review: false`.
+## Changing this repository
 
-### Changing it
+Open a pull request. The self-test runs on every pull request and must pass before merging:
+- the checker's unit tests (`python3 -m unittest discover -s supply-chain`);
+- [actionlint](https://github.com/rhysd/actionlint) on every workflow;
+- the supply-chain workflow against `tests/fixture-crate`.
 
-`.github/workflows/self-test.yaml` runs on every pull request: the checker's unit tests (`python3 -m unittest discover -s supply-chain`), actionlint, and the reusable workflow against `tests/fixture-crate`, whose `deny.toml` must stay identical to the baseline.
+The fixture's `deny.toml` must stay identical to the baseline; a unit test checks it.
+
+A change here affects every StratusQ repository that calls `@main` on its next run. Test a change to the policy against a real repository before merging it.
