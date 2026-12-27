@@ -1,0 +1,9 @@
+# Fixture for the self-test of rust-supply-chain.yaml: a proprietary library crate that publishes only to
+# the PM agents' private registry. It has no licence field, so cargo-deny must treat it as private.
+[package]
+name = "supply-chain-published-fixture"
+version = "0.1.0"
+edition = "2021"
+publish = ["pmagents"]
+
+[dependencies]

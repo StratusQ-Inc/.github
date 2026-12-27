@@ -48,3 +48,16 @@ jobs:
     with:
       working-directory: tests/fixture-crate
       supply-chain-ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+  # A library crate that publishes only to the private registry and has no licence field: the
+  # baseline's [licenses.private] registries must keep cargo-deny from reporting it as unlicensed.
+  supply-chain-published:
+    name: supply-chain-published
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/rust-supply-chain.yaml
+    with:
+      working-directory: tests/published-crate
+      supply-chain-ref: ${{ github.event.pull_request.head.sha || github.sha }}

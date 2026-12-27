@@ -40,7 +40,7 @@ A bare `"RUSTSEC-..."` entry fails the check. `cargo-audit` accepts the same exc
 ### Calling it from a StratusQ repository
 
 1. Copy [`supply-chain/deny.toml`](supply-chain/deny.toml) to the repository root.
-2. If the repository publishes a library crate to our private registry, add `publish = ["pmagents"]` to that crate's `Cargo.toml`. Our own crates are proprietary, and this tells cargo-deny not to check their licence.
+2. If the repository publishes a library crate to our private registry, add `publish = ["pmagents"]` to that crate's `Cargo.toml`. Our own crates are proprietary: the baseline names that registry under `[licenses.private] registries`, so cargo-deny does not check the licence of a crate that publishes only there.
 3. Add a job to the repository's CI:
 
    ```yaml
@@ -63,7 +63,7 @@ A bare `"RUSTSEC-..."` entry fails the check. `cargo-audit` accepts the same exc
 ### Using it outside StratusQ
 
 The workflow and the checker are MIT-licensed (see [LICENSE](LICENSE)), so you are welcome to copy them. Bear in mind they are built for our repositories:
-- The baseline `deny.toml` allows our private Cargo registry as a source. Replace it with your own registry, or remove it.
+- The baseline `deny.toml` allows our private Cargo registry as a source, and treats crates published only to it (`pmagents`) as private. Replace both with your own registry, or remove them.
 - Leave the `cargo-registry` and Azure inputs empty if you only use crates.io.
 
 ## Changing this repository
