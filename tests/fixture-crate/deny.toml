@@ -33,12 +33,15 @@ exceptions = [
 ]
 
 [licenses.private]
-# StratusQ's own crates are proprietary: unpublished workspace members, and crates from the PM
-# agents' private registry (the shared Azure Artifacts feed), are not licence-checked.
-# cargo-deny matches this source without the "sparse+" prefix. A library crate that is published
-# to that registry must say so with publish = ["pmagents"] in its Cargo.toml, or cargo-deny checks
-# its own licence.
+# StratusQ's own crates are proprietary and are not licence-checked:
+# - unpublished workspace members (publish = false);
+# - workspace crates that publish only to the PM agents' private registry. Such a library says so
+#   with publish = ["pmagents"] in its Cargo.toml; `registries` names that registry, otherwise
+#   cargo-deny checks the crate's own licence and reports it as unlicensed;
+# - dependencies that come from that registry (the shared Azure Artifacts feed), matched by
+#   `ignore-sources` without the "sparse+" prefix.
 ignore = true
+registries = ["pmagents"]
 ignore-sources = [
     "https://pkgs.dev.azure.com/stratusq/46183ff5-9fe0-47b2-8401-779055e35de4/_packaging/pm-agents/Cargo/index/",
 ]
