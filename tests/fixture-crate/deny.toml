@@ -30,6 +30,9 @@ exceptions = [
     { crate = "ar_archive_writer", allow = ["Apache-2.0 WITH LLVM-exception"] },
     # zlib licence (OSI approved, permissive); hashbrown's default hasher.
     { crate = "foldhash", allow = ["Zlib"] },
+    # CDLA-Permissive-2.0 (permissive, for data): the Mozilla CA root certificates, a default
+    # dependency of stratusq-xobject's TLS stack. AB#893
+    { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
 ]
 
 [licenses.private]
